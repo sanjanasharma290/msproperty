@@ -1,0 +1,19 @@
+# ─────────────────────────────────────
+# MS Property — Environment Variables
+# ─────────────────────────────────────
+
+# Server
+PORT=5000
+NODE_ENV=production
+
+# Gmail SMTP (App Password — see README)
+GMAIL_USER=propertiesms@gmail.com
+GMAIL_PASS=your_gmail_app_password_here
+
+# Owner details
+OWNER_EMAIL=propertiesms@gmail.com
+OWNER_PHONE=917027255001
+OWNER_NAME=MS Property
+
+# Frontend URL (update after deploying)
+FRONTEND_URL=https://your-frontend-url.com

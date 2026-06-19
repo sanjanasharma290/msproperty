@@ -1,0 +1,322 @@
+// ═══════════════════════════════════════════════════
+// MS Property — Backend Server
+// Node.js + Express + Nodemailer
+// ═══════════════════════════════════════════════════
+
+require('dotenv').config();
+const express    = require('express');
+const cors       = require('cors');
+const helmet     = require('helmet');
+const nodemailer = require('nodemailer');
+const rateLimit  = require('express-rate-limit');
+
+const app  = express();
+const PORT = process.env.PORT || 5000;
+
+// ─────────────────────────────────────
+// MIDDLEWARE
+// ─────────────────────────────────────
+app.use(helmet());
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// CORS — allow frontend
+app.use(cors({
+  origin: process.env.FRONTEND_URL || '*',
+  methods: ['GET', 'POST'],
+  allowedHeaders: ['Content-Type']
+}));
+
+// Rate limiter — max 10 requests per 15 min per IP
+const limiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: { success: false, message: 'Too many requests. Please try again later.' }
+});
+app.use('/api/', limiter);
+
+// ─────────────────────────────────────
+// NODEMAILER TRANSPORTER (Gmail)
+// ─────────────────────────────────────
+const transporter = nodemailer.createTransport({
+  service: 'gmail',
+  auth: {
+    user: process.env.GMAIL_USER,
+    pass: process.env.GMAIL_PASS   // Gmail App Password (not regular password)
+  }
+});
+
+// Verify SMTP on startup
+transporter.verify((err) => {
+  if (err) console.error('❌ SMTP Error:', err.message);
+  else     console.log('✅ Gmail SMTP connected — ready to send emails');
+});
+
+// ─────────────────────────────────────
+// PROPERTIES DATA
+// (In production, move to a database)
+// ─────────────────────────────────────
+const properties = [
+  { id:1, img:"https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=700&q=80", emoji:"🏠", title:"1BHK Flat — VIP Road", type:"flat", city:"zirakpur", location:"VIP Road, Zirakpur", price:"₹9,000/mo", priceNum:9000, beds:1, baths:1, area:"550 sq.ft", furnished:"Furnished", parking:false, available:true, lat:30.6440, lng:76.8180, desc:"Spacious 1BHK flat on VIP Road Zirakpur. Fully furnished with modular kitchen, 24/7 water supply, and easy access to NH-7.", features:["Water 24/7","Power Backup","Near Market","Ground Floor"] },
+  { id:2, img:"https://images.unsplash.com/photo-1555854877-bab0e564b8d5?w=700&q=80", emoji:"🛏️", title:"Single Room — Baltana", type:"room", city:"zirakpur", location:"Baltana Chowk, Zirakpur", price:"₹5,500/mo", priceNum:5500, beds:1, baths:1, area:"250 sq.ft", furnished:"Semi-Furnished", parking:false, available:true, lat:30.6510, lng:76.8240, desc:"Clean single room with attached bathroom. WiFi available, all utilities included.", features:["WiFi Included","AC","Attached Bath","Near Metro"] },
+  { id:3, img:"https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=700&q=80", emoji:"🏢", title:"2BHK Flat — Sector 20, Chandigarh", type:"flat", city:"chandigarh", location:"Sector 20, Chandigarh", price:"₹15,000/mo", priceNum:15000, beds:2, baths:2, area:"900 sq.ft", furnished:"Furnished", parking:true, available:true, lat:30.7280, lng:76.7920, desc:"Premium 2BHK flat in Chandigarh Sector 20. Covered parking, lift, and security guard.", features:["Covered Parking","Lift","Security","2 Balconies"] },
+  { id:4, img:"https://images.unsplash.com/photo-1604014237800-1c9102c219da?w=700&q=80", emoji:"🏪", title:"Shop — Zirakpur Main Market", type:"commercial", city:"zirakpur", location:"Main Market, Zirakpur", price:"₹18,000/mo", priceNum:18000, beds:0, baths:1, area:"400 sq.ft", furnished:"Unfurnished", parking:false, available:true, lat:30.6420, lng:76.8200, desc:"Prime commercial shop on Zirakpur main market road. High footfall area.", features:["High Footfall","Main Road","Ground Floor","3-Phase Power"] },
+  { id:5, img:"https://images.unsplash.com/photo-1631049307264-da0ec9d70304?w=700&q=80", emoji:"🛏️", title:"PG for Boys — Chandigarh", type:"room", city:"chandigarh", location:"Sector 34, Chandigarh", price:"₹6,000/mo", priceNum:6000, beds:1, baths:1, area:"200 sq.ft", furnished:"Furnished", parking:false, available:true, lat:30.7200, lng:76.7800, desc:"Well-maintained PG in Chandigarh Sector 34. Meals included, WiFi, laundry.", features:["Meals Included","WiFi","Laundry","CCTV"] },
+  { id:6, img:"https://images.unsplash.com/photo-1484154218962-a197022b5858?w=700&q=80", emoji:"🏠", title:"2BHK — Sunny Enclave, Zirakpur", type:"flat", city:"zirakpur", location:"Sunny Enclave, Zirakpur", price:"₹12,000/mo", priceNum:12000, beds:2, baths:2, area:"850 sq.ft", furnished:"Semi-Furnished", parking:true, available:true, lat:30.6380, lng:76.8140, desc:"Corner 2BHK in Sunny Enclave. Open parking, gated society, close to schools.", features:["Open Parking","Gated Society","Near School","First Floor"] },
+  { id:7, img:"https://images.unsplash.com/photo-1497366216548-37526070297c?w=700&q=80", emoji:"🏢", title:"Office Space — Sector 8, Chandigarh", type:"commercial", city:"chandigarh", location:"Sector 8, Chandigarh", price:"₹25,000/mo", priceNum:25000, beds:0, baths:2, area:"600 sq.ft", furnished:"Semi-Furnished", parking:true, available:false, lat:30.7420, lng:76.7750, desc:"Modern office in Sector 8. Split AC, false ceiling, reception, 2 meeting rooms.", features:["Split AC","Reception","2 Cabins","Lift Access"] },
+  { id:8, img:"https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=700&q=80", emoji:"🛏️", title:"Single Room — Dhakoli", type:"room", city:"zirakpur", location:"Dhakoli, Zirakpur", price:"₹4,500/mo", priceNum:4500, beds:1, baths:1, area:"180 sq.ft", furnished:"Semi-Furnished", parking:false, available:true, lat:30.6550, lng:76.8300, desc:"Affordable single room in Dhakoli. Kitchen access, good connectivity.", features:["Kitchen Access","Water Included","Bus Stop Near","24/7 Access"] },
+];
+
+// ─────────────────────────────────────
+// EMAIL TEMPLATES
+// ─────────────────────────────────────
+
+function bookingEmailToOwner(data, property) {
+  return {
+    from: `"MS Property Website" <${process.env.GMAIL_USER}>`,
+    to: process.env.OWNER_EMAIL,
+    subject: `🏠 New Booking Request — ${property.title}`,
+    html: `
+    <!DOCTYPE html>
+    <html>
+    <head><meta charset="UTF-8"><style>
+      body { font-family: Arial, sans-serif; background: #f4f4f4; margin: 0; padding: 0; }
+      .wrap { max-width: 600px; margin: 30px auto; background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
+      .header { background: #0c0c0f; padding: 28px 32px; text-align: center; }
+      .header h1 { color: #c9a84c; font-size: 24px; margin: 0; letter-spacing: -0.5px; }
+      .header p { color: #8a8578; font-size: 13px; margin: 6px 0 0; }
+      .body { padding: 28px 32px; }
+      .prop-box { background: #f9f7f4; border: 1px solid #e8e0d0; border-radius: 10px; padding: 16px; margin-bottom: 24px; }
+      .prop-box h3 { margin: 0 0 4px; color: #1a1a1a; font-size: 16px; }
+      .prop-box p { margin: 0; color: #666; font-size: 13px; }
+      .prop-price { display: inline-block; background: #c9a84c; color: #000; padding: 4px 12px; border-radius: 20px; font-size: 13px; font-weight: 700; margin-top: 8px; }
+      .section-title { font-size: 12px; font-weight: 700; color: #999; text-transform: uppercase; letter-spacing: 0.08em; margin: 0 0 12px; }
+      .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 24px; }
+      .info-item { background: #f9f7f4; border-radius: 8px; padding: 12px 14px; }
+      .info-item label { font-size: 11px; color: #999; text-transform: uppercase; display: block; margin-bottom: 3px; }
+      .info-item span { font-size: 14px; font-weight: 600; color: #1a1a1a; }
+      .message-box { background: #f9f7f4; border-left: 3px solid #c9a84c; border-radius: 0 8px 8px 0; padding: 14px 16px; font-size: 14px; color: #333; line-height: 1.6; margin-bottom: 24px; }
+      .cta-row { display: flex; gap: 12px; }
+      .cta-btn { flex: 1; padding: 12px; border-radius: 8px; font-size: 14px; font-weight: 700; text-align: center; text-decoration: none; }
+      .cta-wa { background: #25d366; color: #fff; }
+      .cta-call { background: #0c0c0f; color: #c9a84c; }
+      .footer { background: #f4f4f4; padding: 16px 32px; text-align: center; font-size: 12px; color: #999; }
+    </style></head>
+    <body>
+      <div class="wrap">
+        <div class="header">
+          <h1>MS Property</h1>
+          <p>New booking request received from your website</p>
+        </div>
+        <div class="body">
+          <div class="prop-box">
+            <h3>${property.emoji} ${property.title}</h3>
+            <p>📍 ${property.location}</p>
+            <span class="prop-price">${property.price}</span>
+          </div>
+          <p class="section-title">Applicant Details</p>
+          <div class="info-grid">
+            <div class="info-item"><label>Full Name</label><span>${data.name}</span></div>
+            <div class="info-item"><label>Phone</label><span>${data.phone}</span></div>
+            <div class="info-item"><label>Email</label><span>${data.email}</span></div>
+            <div class="info-item"><label>Move-in Date</label><span>${data.moveIn}</span></div>
+            <div class="info-item"><label>Duration</label><span>${data.duration}</span></div>
+            <div class="info-item"><label>Submitted</label><span>${new Date().toLocaleString('en-IN')}</span></div>
+          </div>
+          ${data.message ? `<p class="section-title">Message from Applicant</p><div class="message-box">${data.message}</div>` : ''}
+          <p class="section-title">Quick Actions</p>
+          <div class="cta-row">
+            <a href="https://wa.me/${data.phone.replace(/\D/g,'')}?text=${encodeURIComponent(`Hi ${data.name}! I'm MS Property. Your booking request for "${property.title}" has been received. I'll call you shortly to confirm.`)}" class="cta-btn cta-wa">💬 WhatsApp Applicant</a>
+            <a href="tel:${data.phone.replace(/\D/g,'')}" class="cta-btn cta-call">📞 Call ${data.name}</a>
+          </div>
+        </div>
+        <div class="footer">MS Property · Zirakpur & Chandigarh · propertiesms@gmail.com · +91 70272 55001</div>
+      </div>
+    </body></html>`
+  };
+}
+
+function bookingConfirmToUser(data, property) {
+  return {
+    from: `"MS Property" <${process.env.GMAIL_USER}>`,
+    to: data.email,
+    subject: `✅ Booking Request Received — ${property.title}`,
+    html: `
+    <!DOCTYPE html>
+    <html>
+    <head><meta charset="UTF-8"><style>
+      body { font-family: Arial, sans-serif; background: #f4f4f4; margin: 0; padding: 0; }
+      .wrap { max-width: 600px; margin: 30px auto; background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
+      .header { background: #0c0c0f; padding: 32px; text-align: center; }
+      .header h1 { color: #c9a84c; font-size: 26px; margin: 0; }
+      .header p { color: #8a8578; font-size: 13px; margin: 8px 0 0; }
+      .body { padding: 32px; }
+      .hi { font-size: 18px; font-weight: 700; margin-bottom: 8px; color: #1a1a1a; }
+      .body p { font-size: 14px; color: #555; line-height: 1.7; margin-bottom: 16px; }
+      .prop-box { background: #0c0c0f; border-radius: 12px; padding: 20px; margin: 20px 0; }
+      .prop-title { color: #c9a84c; font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+      .prop-loc { color: #8a8578; font-size: 13px; margin-bottom: 8px; }
+      .prop-price { color: #fff; font-size: 18px; font-weight: 700; }
+      .steps { background: #f9f7f4; border-radius: 10px; padding: 20px; margin: 20px 0; }
+      .step { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+      .step:last-child { margin-bottom: 0; }
+      .step-num { width: 26px; height: 26px; border-radius: 50%; background: #c9a84c; color: #000; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; flex-shrink: 0; }
+      .step-text { font-size: 13px; color: #333; line-height: 1.5; padding-top: 3px; }
+      .wa-btn { display: block; background: #25d366; color: #fff; text-align: center; padding: 14px; border-radius: 10px; font-size: 15px; font-weight: 700; text-decoration: none; margin: 20px 0; }
+      .footer { background: #f4f4f4; padding: 16px 32px; text-align: center; font-size: 12px; color: #999; }
+    </style></head>
+    <body>
+      <div class="wrap">
+        <div class="header">
+          <h1>MS Property</h1>
+          <p>Zirakpur & Chandigarh</p>
+        </div>
+        <div class="body">
+          <div class="hi">Hi ${data.name}! 👋</div>
+          <p>Thank you for your booking request. We have received it and our team will contact you within <strong>2 hours</strong> to confirm your booking.</p>
+          <div class="prop-box">
+            <div class="prop-title">${property.emoji} ${property.title}</div>
+            <div class="prop-loc">📍 ${property.location}</div>
+            <div class="prop-price">${property.price}</div>
+          </div>
+          <p><strong>What happens next?</strong></p>
+          <div class="steps">
+            <div class="step"><div class="step-num">1</div><div class="step-text">Our team will call you on <strong>${data.phone}</strong> within 2 hours to confirm availability.</div></div>
+            <div class="step"><div class="step-num">2</div><div class="step-text">We'll schedule a site visit at your preferred time — completely free.</div></div>
+            <div class="step"><div class="step-num">3</div><div class="step-text">Once you're happy, we'll finalize the rental agreement directly with the owner.</div></div>
+          </div>
+          <p>You can also WhatsApp us directly for faster response:</p>
+          <a href="https://wa.me/917027255001?text=${encodeURIComponent(`Hi! I just submitted a booking request for "${property.title}". My name is ${data.name}.`)}" class="wa-btn">💬 Chat on WhatsApp — +91 70272 55001</a>
+          <p style="font-size:12px;color:#999;">Your booking details — Move-in: <strong>${data.moveIn}</strong> · Duration: <strong>${data.duration}</strong></p>
+        </div>
+        <div class="footer">MS Property · Zirakpur & Chandigarh · propertiesms@gmail.com · +91 70272 55001<br><br>If you did not submit this request, please ignore this email.</div>
+      </div>
+    </body></html>`
+  };
+}
+
+function contactEmailToOwner(data) {
+  return {
+    from: `"MS Property Website" <${process.env.GMAIL_USER}>`,
+    to: process.env.OWNER_EMAIL,
+    subject: `📩 New Enquiry — ${data.name}`,
+    html: `
+    <!DOCTYPE html>
+    <html><head><meta charset="UTF-8"><style>
+      body { font-family: Arial, sans-serif; background: #f4f4f4; margin: 0; }
+      .wrap { max-width: 560px; margin: 30px auto; background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
+      .header { background: #0c0c0f; padding: 24px 28px; }
+      .header h1 { color: #c9a84c; font-size: 20px; margin: 0; }
+      .body { padding: 24px 28px; }
+      .row { background: #f9f7f4; border-radius: 8px; padding: 12px 14px; margin-bottom: 10px; }
+      .row label { font-size: 11px; color: #999; text-transform: uppercase; display: block; margin-bottom: 3px; }
+      .row span { font-size: 14px; color: #1a1a1a; font-weight: 600; }
+      .msg { background: #f9f7f4; border-left: 3px solid #c9a84c; padding: 14px; border-radius: 0 8px 8px 0; font-size: 14px; color: #333; line-height: 1.65; }
+      .wa-link { display:inline-block; margin-top:16px; background:#25d366; color:#fff; padding:10px 20px; border-radius:8px; text-decoration:none; font-weight:700; font-size:14px; }
+      .footer { background: #f4f4f4; padding: 14px 28px; text-align: center; font-size: 12px; color: #999; }
+    </style></head>
+    <body>
+      <div class="wrap">
+        <div class="header"><h1>📩 New Enquiry — MS Property</h1></div>
+        <div class="body">
+          <div class="row"><label>Name</label><span>${data.name}</span></div>
+          <div class="row"><label>Phone</label><span>${data.phone}</span></div>
+          <div class="row"><label>Received</label><span>${new Date().toLocaleString('en-IN')}</span></div>
+          ${data.message ? `<p style="font-size:12px;font-weight:700;color:#999;text-transform:uppercase;margin:16px 0 8px;">Message</p><div class="msg">${data.message}</div>` : ''}
+          <a href="https://wa.me/${data.phone.replace(/\D/g,'')}?text=${encodeURIComponent(`Hi ${data.name}! I'm MS Property. I received your enquiry. How can I help you?`)}" class="wa-link">💬 Reply on WhatsApp</a>
+        </div>
+        <div class="footer">MS Property · propertiesms@gmail.com</div>
+      </div>
+    </body></html>`
+  };
+}
+
+// ─────────────────────────────────────
+// ROUTES
+// ─────────────────────────────────────
+
+// Health check
+app.get('/', (req, res) => {
+  res.json({ status: 'ok', message: 'MS Property API is running 🏠', version: '1.0.0' });
+});
+
+// GET all properties
+app.get('/api/properties', (req, res) => {
+  const { type, city } = req.query;
+  let list = [...properties];
+  if (type && type !== 'all') list = list.filter(p => p.type === type || p.city === type);
+  if (city) list = list.filter(p => p.city === city);
+  res.json({ success: true, count: list.length, data: list });
+});
+
+// GET single property
+app.get('/api/properties/:id', (req, res) => {
+  const p = properties.find(x => x.id === parseInt(req.params.id));
+  if (!p) return res.status(404).json({ success: false, message: 'Property not found' });
+  res.json({ success: true, data: p });
+});
+
+// POST booking request
+app.post('/api/booking', async (req, res) => {
+  try {
+    const { name, phone, email, propertyId, moveIn, duration, message } = req.body;
+
+    // Validate
+    if (!name || !phone || !email || !propertyId || !moveIn) {
+      return res.status(400).json({ success: false, message: 'Please fill all required fields.' });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ success: false, message: 'Invalid email address.' });
+    }
+    if (phone.replace(/\D/g,'').length < 10) {
+      return res.status(400).json({ success: false, message: 'Invalid phone number.' });
+    }
+
+    const property = properties.find(p => p.id === parseInt(propertyId));
+    if (!property) return res.status(404).json({ success: false, message: 'Property not found.' });
+    if (!property.available) return res.status(400).json({ success: false, message: 'This property is no longer available.' });
+
+    const data = { name: name.trim(), phone: phone.trim(), email: email.trim(), moveIn, duration: duration || '6 Months', message: message?.trim() || '' };
+
+    // Send both emails in parallel
+    await Promise.all([
+      transporter.sendMail(bookingEmailToOwner(data, property)),
+      transporter.sendMail(bookingConfirmToUser(data, property))
+    ]);
+
+    console.log(`✅ Booking: ${name} → ${property.title} (${new Date().toLocaleString('en-IN')})`);
+    res.json({ success: true, message: 'Booking request sent! Check your email. We\'ll contact you within 2 hours.' });
+
+  } catch (err) {
+    console.error('❌ Booking error:', err.message);
+    res.status(500).json({ success: false, message: 'Something went wrong. Please try WhatsApp instead.' });
+  }
+});
+
+// POST contact enquiry
+app.post('/api/contact', async (req, res) => {
+  try {
+    const { name, phone, message } = req.body;
+    if (!name || !phone) return res.status(400).json({ success: false, message: 'Name and phone are required.' });
+
+    await transporter.sendMail(contactEmailToOwner({ name: name.trim(), phone: phone.trim(), message: message?.trim() || '' }));
+    console.log(`✅ Contact: ${name} (${new Date().toLocaleString('en-IN')})`);
+    res.json({ success: true, message: 'Message sent! We\'ll reply within a few hours.' });
+
+  } catch (err) {
+    console.error('❌ Contact error:', err.message);
+    res.status(500).json({ success: false, message: 'Could not send message. Please WhatsApp us.' });
+  }
+});
+
+// 404
+app.use((req, res) => res.status(404).json({ success: false, message: 'Route not found' }));
+
+// ─────────────────────────────────────
+// START SERVER
+// ─────────────────────────────────────
+app.listen(PORT, () => {
+  console.log(`\n🏠 MS Property Backend running on port ${PORT}`);
+  console.log(`📧 Email: ${process.env.GMAIL_USER}`);
+  console.log(`🌍 Env: ${process.env.NODE_ENV}\n`);
+});
